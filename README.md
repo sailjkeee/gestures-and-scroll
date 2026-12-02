@@ -2,6 +2,8 @@
 
 [Русская версия](README.ru.md)
 
+[![Listed on Dockyard](https://favtray.com/badges/dockyard-listed-light.svg)](https://favtray.com/mac-apps/app/view#gestures-scroll)
+
 Gestures & Scroll is a macOS menu bar utility that lets you **reverse mouse scrolling while keeping natural scrolling on the trackpad**. You can assign shortcuts to three- and four-finger gestures and draw your own shapes to open apps or control windows.
 
 Choose English, Russian, or **System language** at the top of Settings. The menu bar has separate switches for scrolling and trackpad gestures. [Download the DMG for Apple Silicon](https://github.com/sailjkeee/gestures-and-scroll/releases/latest)
