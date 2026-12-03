@@ -49,6 +49,21 @@ enum DrawingDraft: Equatable {
     case idle, capturing, ready(TrackpadDrawing), tryAgain
 }
 
+enum DrawingApplicationFailure: Equatable {
+    case open(String), foreground(String)
+
+    func message(_ language: InterfaceLanguage) -> String {
+        switch self {
+        case .open(let name):
+            return language.text("Could not open \(name). Choose the application again.",
+                                 "Не удалось открыть «\(name)». Выбери приложение заново.")
+        case .foreground(let name):
+            return language.text("Could not bring \(name) to the foreground.",
+                                 "Не удалось вывести «\(name)» на передний план.")
+        }
+    }
+}
+
 enum FeatureStatus: Equatable {
     case enabled, paused, permissionRequired, alreadyManaged(String), unavailable
 
@@ -71,13 +86,14 @@ final class InputController: ObservableObject {
             guard oldValue != profile else { return }
             if live { profile.store(in: defaults) }
             scroll.profile = profile
+            let drawingModeChanged = oldValue.drawing.enabled != profile.drawing.enabled ||
+                oldValue.drawing.activation != profile.drawing.activation
+            if drawingModeChanged { resetDrawingCapture() }
             if oldValue.scrollingEnabled != profile.scrollingEnabled ||
                oldValue.gesturesEnabled != profile.gesturesEnabled {
                 refresh()
-            }
-            if oldValue.drawing.enabled != profile.drawing.enabled ||
-                oldValue.drawing.activation != profile.drawing.activation {
-                resetDrawingCapture()
+            } else if drawingModeChanged {
+                refreshDrawingPointer()
             }
         }
     }
@@ -87,16 +103,19 @@ final class InputController: ObservableObject {
     @Published private(set) var lastGesture: TrackpadGesture?
     @Published private(set) var lastDrawing: DrawingMatch?
     @Published private(set) var drawingDraft: DrawingDraft = .idle
-    @Published private(set) var applicationLaunchFailure: String?
+    @Published private(set) var drawingPointerReady = false
+    @Published private(set) var applicationLaunchFailure: DrawingApplicationFailure?
 
     private let live: Bool
     private let scroll = ScrollEngine()
     private let trackpad = TrackpadReader()
+    private let drawingPointer = DrawingPointerLock()
     private var poll: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var drawingCapture = TrackpadDrawingCapture()
     private var drawingTimer: Timer?
     private var drawingTarget: pid_t?
+    private var applicationLaunchRequest: UInt64 = 0
 
     init(defaults: UserDefaults = .standard, live: Bool = true) {
         self.defaults = defaults
@@ -118,6 +137,8 @@ final class InputController: ObservableObject {
         ) { [weak self] _ in
             self?.scroll.stop()
             self?.trackpad.stop()
+            self?.drawingPointer.stop()
+            self?.resetDrawingCapture()
             self?.refresh()
         }
     }
@@ -131,6 +152,9 @@ final class InputController: ObservableObject {
         }
         scroll.stop()
         trackpad.stop()
+        drawingPointer.stop()
+        drawingPointerReady = false
+        applicationLaunchRequest &+= 1
         resetDrawingCapture()
     }
 
@@ -168,6 +192,17 @@ final class InputController: ObservableObject {
         } else {
             setGestureStatus(trackpad.start() ? .enabled : .unavailable)
         }
+        refreshDrawingPointer()
+    }
+
+    private func refreshDrawingPointer() {
+        guard live else { return }
+        let activation = profile.drawing.activation
+        let shouldLock = gestureStatus == .enabled && profile.drawing.enabled && activation.usesChord
+        drawingPointer.activation = shouldLock ? activation : .noKey
+        if !shouldLock { drawingPointer.stop() }
+        let ready = shouldLock && drawingPointer.start()
+        if drawingPointerReady != ready { drawingPointerReady = ready }
     }
 
     private func gate(enabled: Bool, trusted: Bool, competingApp: String?) -> FeatureStatus? {
@@ -194,6 +229,7 @@ final class InputController: ObservableObject {
 
     private func handle(_ gesture: TrackpadGesture) {
         guard gestureStatus == .enabled else { return }
+        if profile.drawing.enabled && profile.drawing.activation.usesChord && drawingKeyIsPressed() { return }
         lastGesture = gesture
         guard let frontmost = NSWorkspace.shared.frontmostApplication,
               frontmost.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
@@ -230,11 +266,12 @@ final class InputController: ObservableObject {
     private func handleDrawingFrame(_ frame: ContactFrame) {
         guard gestureStatus == .enabled else { return }
         let recording = drawingDraft == .capturing
+        let usesChord = profile.drawing.enabled && profile.drawing.activation.usesChord
         var canStart = false
         var appID: pid_t?
         if frame.count == 1 && drawingCapture.canBeginStroke {
             if recording {
-                canStart = NSApp.isActive
+                canStart = NSApp.isActive && (!usesChord || drawingKeyIsPressed())
             } else if drawingDraft == .idle && profile.drawing.enabled && drawingKeyIsPressed() {
                 let frontmost = NSWorkspace.shared.frontmostApplication
                 if let frontmost {
@@ -242,21 +279,16 @@ final class InputController: ObservableObject {
                     canStart = true
                 }
             }
-            if let drawingTarget, let appID, drawingTarget != appID {
-                resetDrawingCapture()
-            }
         }
         switch drawingCapture.feed(frame, canBegin: canStart) {
         case .started:
             drawingTimer?.invalidate()
             drawingTimer = nil
-            drawingTarget = appID
+            if drawingTarget == nil { drawingTarget = appID }
         case .singleStroke:
-            let timer = Timer(timeInterval: 0.62, repeats: false) { [weak self] _ in self?.finishDrawing() }
-            drawingTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
+            finishAfterStroke(waitingForChord: usesChord, twoStrokes: false)
         case .twoStrokes:
-            finishDrawing()
+            finishAfterStroke(waitingForChord: usesChord, twoStrokes: true)
         case .cancelled:
             resetDrawingCapture()
             if recording { drawingDraft = .tryAgain }
@@ -266,10 +298,20 @@ final class InputController: ObservableObject {
     }
 
     private func drawingKeyIsPressed() -> Bool {
-        let activation = profile.drawing.activation
-        if activation == .noKey { return true }
-        let flags = CGEventSource.flagsState(.combinedSessionState)
-        return flags.contains(activation == .control ? .maskControl : .maskAlternate)
+        profile.drawing.activation.matches(CGEventSource.flagsState(.combinedSessionState))
+    }
+
+    private func finishAfterStroke(waitingForChord: Bool, twoStrokes: Bool) {
+        if waitingForChord ? !drawingKeyIsPressed() : twoStrokes {
+            finishDrawing()
+            return
+        }
+        let timer = Timer(timeInterval: waitingForChord ? 0.045 : 0.62, repeats: waitingForChord) { [weak self] _ in
+            guard let self, !waitingForChord || !self.drawingKeyIsPressed() else { return }
+            self.finishDrawing()
+        }
+        drawingTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func finishDrawing() {
@@ -284,31 +326,48 @@ final class InputController: ObservableObject {
         guard profile.drawing.enabled, let captured,
               let match = profile.drawing.match(captured) else { return }
         lastDrawing = match
-        guard let drawingTarget, let frontmost = NSWorkspace.shared.frontmostApplication,
-              frontmost.processIdentifier == drawingTarget else { return }
         let assignment = match.assignment
         if assignment.action == .openApplication, let application = assignment.application {
             openDrawingApplication(application)
-        } else if frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
+        } else if let drawingTarget, let frontmost = NSWorkspace.shared.frontmostApplication,
+                  frontmost.processIdentifier == drawingTarget,
+                  frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
             run(assignment.action)
         }
     }
 
     private func openDrawingApplication(_ application: DrawingApplication) {
         let workspace = NSWorkspace.shared
+        applicationLaunchRequest &+= 1
+        let request = applicationLaunchRequest
         guard let url = application.resolvedURL(findApplication: workspace.urlForApplication(withBundleIdentifier:))
         else {
-            applicationLaunchFailure = application.name
+            applicationLaunchFailure = .open(application.name)
             return
         }
         applicationLaunchFailure = nil
+        let originalApp = workspace.frontmostApplication?.processIdentifier
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         configuration.createsNewApplicationInstance = false
-        workspace.openApplication(at: url, configuration: configuration) { [weak self] _, error in
-            guard error != nil else { return }
+        workspace.openApplication(at: url, configuration: configuration) { [weak self] running, error in
             DispatchQueue.main.async { [weak self] in
-                self?.applicationLaunchFailure = application.name
+                guard let self, self.applicationLaunchRequest == request else { return }
+                guard let running, error == nil else {
+                    self.applicationLaunchFailure = .open(application.name)
+                    return
+                }
+                let target = running.processIdentifier
+                let frontmost = workspace.frontmostApplication?.processIdentifier
+                // Leave focus alone if the user moved to a third app during launch.
+                guard frontmost == nil || frontmost == originalApp || frontmost == target else { return }
+                DrawingApplication.bringToFront(running)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                    guard let self, self.applicationLaunchRequest == request else { return }
+                    let frontmost = workspace.frontmostApplication?.processIdentifier
+                    guard frontmost != target, frontmost == nil || frontmost == originalApp else { return }
+                    self.applicationLaunchFailure = .foreground(application.name)
+                }
             }
         }
     }

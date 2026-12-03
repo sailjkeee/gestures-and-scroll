@@ -8,10 +8,11 @@ enum Checks {
         checkDefaults()
         checkGestures()
         checkDrawings()
+        try checkDrawingChord()
         try checkApplicationAssignments()
         checkScrolling()
         precondition(GSTrackpadAPIAvailable(), "MultitouchSupport symbols unavailable on this Mac")
-        print("Passed profile migration, localization, gestures, application assignments, scrolling, and native-symbol checks.")
+        print("Passed profile migration, localization, gestures, drawing keys, pointer filtering, application assignments, scrolling, and native-symbol checks.")
         if CommandLine.arguments.count > 1 {
             try renderSettings(to: URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true))
         }
@@ -103,6 +104,8 @@ enum Checks {
         send(1, 0.35, 0.40)
         send(1, 0.50, 0.20)
         send(0)
+        send(1, 0.15, 0.20)
+        send(0)
         precondition(capture.takeDrawing()?.isCross == true)
         precondition(capture.takeDrawing() == nil)
         send(1, 0.20, 0.20)
@@ -111,6 +114,56 @@ enum Checks {
         send(1, 0.50, 0.60)
         send(0)
         precondition(capture.takeDrawing() == nil)
+    }
+
+    static func checkDrawingChord() throws {
+        let decoder = JSONDecoder()
+        let oldControl = try decoder.decode(DrawingActivation.self, from: Data("\"control\"".utf8))
+        let oldOption = try decoder.decode(DrawingActivation.self, from: Data("\"option\"".utf8))
+        let oldNoKey = try decoder.decode(DrawingActivation.self, from: Data("\"noKey\"".utf8))
+        precondition(oldControl == .control && oldOption == .option && oldNoKey == .noKey)
+
+        let chord: DrawingActivation = [.control, .shift]
+        let triple: DrawingActivation = [.control, .shift, .option]
+        let keysDown: CGEventFlags = [.maskControl, .maskShift]
+        precondition(chord.matches(keysDown.union(.maskAlphaShift)))
+        precondition(!chord.matches(.maskControl) && !chord.matches(keysDown.union(.maskAlternate)))
+        precondition(triple.matches(keysDown.union(.maskAlternate)))
+
+        var profile = InputProfile()
+        profile.drawing.activation = triple
+        let encoded = try JSONEncoder().encode(profile)
+        let restored = try decoder.decode(InputProfile.self, from: encoded)
+        precondition(restored.drawing.activation == triple)
+        let document = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        let drawing = document?["storedDrawingSettings"] as? [String: Any]
+        precondition(drawing?["activation"] as? String == "control")
+
+        let start = CGPoint(x: 40, y: 70)
+        let moved = CGPoint(x: 91, y: 100)
+        var restoredPositions: [CGPoint] = []
+        let pointer = DrawingPointerLock { restoredPositions.append($0) }
+        pointer.activation = chord
+
+        func event(_ flags: CGEventFlags, _ position: CGPoint, button: Int64 = 0) -> CGEvent {
+            let event = CGEvent(source: nil)!
+            event.flags = flags
+            event.location = position
+            event.setIntegerValueField(.mouseEventButtonNumber, value: button)
+            return event
+        }
+
+        precondition(!pointer.shouldSuppress(.leftMouseDown, event([], start)))
+        precondition(!pointer.shouldSuppress(.flagsChanged, event(keysDown, start)))
+        precondition(pointer.shouldSuppress(.leftMouseDragged, event(keysDown, moved)))
+        precondition(restoredPositions == [start])
+        let existingRelease = event(keysDown, moved)
+        precondition(!pointer.shouldSuppress(.leftMouseUp, existingRelease) && existingRelease.location == start)
+        precondition(pointer.shouldSuppress(.rightMouseDown, event(keysDown, start, button: 1)))
+        precondition(!pointer.shouldSuppress(.flagsChanged, event(.maskControl, start)))
+        precondition(pointer.shouldSuppress(.rightMouseUp, event(.maskControl, start, button: 1)))
+        precondition(!pointer.shouldSuppress(.mouseMoved, event(.maskControl, moved)))
+        precondition(!pointer.shouldSuppress(.leftMouseDown, event(.maskControl, moved)))
     }
 
     static func checkApplicationAssignments() throws {
@@ -225,6 +278,7 @@ enum Checks {
         ] {
             let controller = InputController(live: false)
             controller.profile.language = language
+            if pane == .drawings { controller.profile.drawing.activation = [.control, .shift] }
             if pane == .drawings, let application = DrawingApplication(
                 url: URL(fileURLWithPath: "/System/Applications/Calculator.app")) {
                 controller.profile.drawing.crossAssignment = DrawingAssignment(

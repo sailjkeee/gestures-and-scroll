@@ -45,16 +45,18 @@ Choose Copy, Paste, Cut, Undo, Redo, Select All, Mission Control, Close Window, 
 On the built-in trackpad, draw the built-in cross in two strokes, like an X or plus sign, or record your own shape. The cross sends **Quit App** to the active app by default. Assign **Close Window** if you want the cross to close the active window instead.
 
 1. Keep **Trackpad gestures** enabled, then open **Settings… → Drawings** and turn on **One-finger drawings**.
-2. Click **Record a Drawing…**. Draw a shape with one finger in one or two strokes, lift your finger, and give the drawing a name.
+2. Click **Record a Drawing…** and draw with one finger in one or two strokes. If you have selected multiple drawing keys, hold them while you draw and release them to finish. Give the drawing a name.
 3. Select an action and save it. To launch an app, choose **Open Application…** and select the installed app in the macOS file picker.
 
-For example, record a right angle and assign it to Telegram. Hold **Control** and repeat that drawing to launch Telegram or bring it to the foreground. The **Activation key** setting also offers **Option** and **No key**. Click the selected app's name to change it later.
+For example, record a right angle and assign it to Telegram. Under **Drawing keys**, select **Control** and **Shift** to keep the pointer in place and pause clicks while both keys are held. Hold the keys, repeat the drawing with the same number of strokes, and release the keys to open Telegram or bring it to the foreground. Click the selected app's name to change it later.
 
 ## Install on Mac
 
 Requires an Apple Silicon Mac with macOS 14 or later. Open the DMG from the latest release, drag **Gestures and Scroll.app** to **Applications**, and open it from there. [Latest release and DMG](https://github.com/sailjkeee/gestures-and-scroll/releases/latest)
 
 The published app is signed ad hoc. If macOS blocks the first launch and you trust the download, follow Apple's instructions for approving the app in **System Settings → Privacy & Security**. Once it opens, grant the app **Accessibility** access so it can modify scroll events and send shortcuts. [Apple's first-launch instructions](https://support.apple.com/en-us/102445)
+
+If the permission warning stays visible after an update, click **Open Settings…** in the app, remove the old Gestures and Scroll entry, and add the installed copy again.
 
 ## Build and test
 

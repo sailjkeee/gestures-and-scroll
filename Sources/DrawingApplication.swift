@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import ApplicationServices
 
 struct DrawingApplication: Codable, Equatable {
     let url: URL
@@ -23,6 +24,38 @@ struct DrawingApplication: Codable, Equatable {
         guard let registered = findApplication(bundleIdentifier),
               Self.applicationBundle(at: registered)?.bundleIdentifier == bundleIdentifier else { return nil }
         return registered
+    }
+
+    static func bringToFront(_ running: NSRunningApplication) {
+        if running.isHidden { running.unhide() }
+        let application = AXUIElementCreateApplication(running.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, 0.2)
+        if !running.isActive {
+            running.activate(options: [])
+            AXUIElementSetAttributeValue(application, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        }
+        guard let window = preferredWindow(of: application) else { return }
+        AXUIElementSetMessagingTimeout(window, 0.2)
+        var minimized: CFTypeRef?
+        if AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized) == .success,
+           (minimized as? Bool) == true {
+            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+
+    private static func preferredWindow(of application: AXUIElement) -> AXUIElement? {
+        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(application, attribute as CFString, &value) == .success,
+               let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+                return (value as! AXUIElement)
+            }
+        }
+        var windows: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &windows) == .success
+        else { return nil }
+        return (windows as? [AXUIElement])?.first
     }
 
     private static func applicationBundle(at url: URL) -> Bundle? {

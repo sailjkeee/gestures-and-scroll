@@ -22,23 +22,21 @@ struct DrawingSettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(language.text("Activation key", "Клавиша для рисования"))
-                        Spacer()
-                        Picker(language.text("Activation key", "Клавиша для рисования"),
-                               selection: $controller.profile.drawing.activation) {
-                            ForEach(DrawingActivation.allCases) { activation in
-                                Text(activation.label(language)).tag(activation)
-                            }
+                    Text(language.text("Drawing keys", "Клавиши для рисования"))
+                    HStack(spacing: 16) {
+                        ForEach(DrawingActivation.keys, id: \.name) { key in
+                            Toggle(key.name, isOn: keySelection(key.activation))
+                                .toggleStyle(.checkbox)
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .frame(width: 186)
                     }
                     Text(options.activation.instructions(language))
                         .font(.callout)
                         .foregroundStyle(.secondary)
+                    Text(pointerInstructions)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
             }
 
@@ -91,9 +89,8 @@ struct DrawingSettingsView: View {
                 LabeledContent(language.text("Last recognized drawing", "Последняя фигура"), value: match.label(language))
                     .font(.callout)
             }
-            if let application = controller.applicationLaunchFailure {
-                Text(language.text("Could not open \(application). Choose the application again.",
-                                   "Не удалось открыть «\(application)». Выбери приложение заново."))
+            if let failure = controller.applicationLaunchFailure {
+                Text(failure.message(language))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -123,10 +120,11 @@ struct DrawingSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(language.text("Draw on the trackpad", "Нарисуй фигуру на трекпаде"))
                         .fontWeight(.semibold)
-                    Text(language.text(
-                        "Use one finger for one or two strokes, then lift it.",
-                        "Сделай один или два штриха одним пальцем и подними его."
-                    ))
+                    Text(options.enabled && options.activation.usesChord
+                         ? language.text("Hold your drawing keys, make one or two strokes, then release the keys.",
+                                         "Зажми клавиши для рисования, сделай один или два штриха и отпусти клавиши.")
+                         : language.text("Use one finger for one or two strokes, then lift it.",
+                                         "Сделай один или два штриха одним пальцем и подними его."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 }
@@ -186,6 +184,28 @@ struct DrawingSettingsView: View {
 
     private func start() {
         controller.beginDrawingRecording()
+    }
+
+    private var pointerInstructions: String {
+        if !options.activation.usesChord {
+            return language.text("Select two or more keys to keep the pointer still while drawing.",
+                                 "Выбери две или более клавиши, чтобы указатель оставался на месте.")
+        }
+        if options.enabled && controller.gestureStatus == .enabled && !controller.drawingPointerReady {
+            return language.text("Pointer locking is unavailable.", "Фиксация указателя недоступна.")
+        }
+        return language.text("The pointer stays in place and clicks are paused while you hold the keys.",
+                             "Пока клавиши зажаты, указатель остаётся на месте, а клики приостановлены.")
+    }
+
+    private func keySelection(_ key: DrawingActivation) -> Binding<Bool> {
+        Binding(
+            get: { options.activation.contains(key) },
+            set: { enabled in
+                var selection = options.activation
+                if enabled { selection.insert(key) } else { selection.remove(key) }
+                controller.profile.drawing.activation = selection
+            })
     }
 
     private func customAssignment(for id: UUID) -> Binding<DrawingAssignment> {

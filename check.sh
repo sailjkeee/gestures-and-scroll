@@ -11,7 +11,7 @@ target="arm64-apple-macos14.0"
 /usr/bin/xcrun swiftc -sdk "$sdk" -target "$target" -swift-version 5 -warnings-as-errors \
     -module-cache-path build/check-cache -import-objc-header Sources/InputHardware.h \
     Sources/InputProfile.swift Sources/GestureRecognizer.swift Sources/TrackpadDrawing.swift \
-    Sources/DrawingApplication.swift Sources/ScrollEngine.swift \
+    Sources/DrawingApplication.swift Sources/DrawingPointerLock.swift Sources/ScrollEngine.swift \
     Sources/InputController.swift Sources/SettingsView.swift Sources/DrawingSettingsView.swift Tools/Checks.swift build/ChecksHardware.o \
     -framework AppKit -framework Carbon -framework IOKit -framework ApplicationServices \
     -o build/Checks

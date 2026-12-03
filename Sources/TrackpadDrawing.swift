@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 struct DrawingPoint: Codable, Equatable {
@@ -110,27 +111,64 @@ struct TrackpadDrawing: Codable, Equatable {
     }
 }
 
-enum DrawingActivation: String, Codable, CaseIterable, Identifiable {
-    case control, option, noKey
+struct DrawingActivation: OptionSet, Codable {
+    let rawValue: UInt64
 
-    var id: Self { self }
+    static let noKey: Self = []
+    static let control = Self(rawValue: CGEventFlags.maskControl.rawValue)
+    static let option = Self(rawValue: CGEventFlags.maskAlternate.rawValue)
+    static let shift = Self(rawValue: CGEventFlags.maskShift.rawValue)
+    static let command = Self(rawValue: CGEventFlags.maskCommand.rawValue)
 
-    func label(_ language: InterfaceLanguage) -> String {
-        switch self {
-        case .control: return "Control"
-        case .option: return "Option"
-        case .noKey: return language.text("No key", "Без клавиши")
+    static let keys: [(activation: DrawingActivation, name: String)] = [
+        (.control, "Control"), (.option, "Option"), (.shift, "Shift"), (.command, "Command")
+    ]
+    private static let supportedKeys: Self = [.control, .option, .shift, .command]
+
+    var usesChord: Bool { rawValue.nonzeroBitCount > 1 }
+
+    init(rawValue: UInt64) {
+        self.rawValue = rawValue
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let stored = try container.decode(String.self)
+        var activation: Self = []
+        if stored != "noKey" {
+            for name in stored.split(separator: "+", omittingEmptySubsequences: false) {
+                guard let key = Self.keys.first(where: { $0.name.lowercased() == name }) else {
+                    throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown drawing key")
+                }
+                activation.insert(key.activation)
+            }
         }
+        self = activation
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        // Keep the existing single-key values readable in old saved profiles.
+        let names = Self.keys.filter { contains($0.activation) }.map { $0.name.lowercased() }
+        try container.encode(names.isEmpty ? "noKey" : names.joined(separator: "+"))
+    }
+
+    func matches(_ flags: CGEventFlags) -> Bool {
+        isEmpty || flags.rawValue & Self.supportedKeys.rawValue == rawValue
     }
 
     func instructions(_ language: InterfaceLanguage) -> String {
-        switch self {
-        case .control, .option:
-            return language.text("Hold \(label(language)) and draw with one finger.",
-                                 "Удерживай \(label(language)) и рисуй одним пальцем.")
-        case .noKey:
-            return language.text("Draw with one finger.", "Рисуй одним пальцем.")
+        guard !isEmpty else {
+            return language.text("Draw with one finger without holding a key.",
+                                 "Рисуй одним пальцем без клавиш.")
         }
+        let names = Self.keys.filter { contains($0.activation) }.map(\.name).joined(separator: " + ")
+        if usesChord {
+            return language.text("Hold \(names), draw with one finger, then release the keys.",
+                                 "Зажми \(names), нарисуй фигуру одним пальцем и отпусти клавиши.")
+        }
+        return language.text("Hold \(names) and draw with one finger.",
+                             "Удерживай \(names) и рисуй одним пальцем.")
     }
 }
 
@@ -152,10 +190,30 @@ struct CustomDrawing: Codable, Identifiable, Equatable {
 
 struct DrawingSettings: Codable, Equatable {
     var enabled = true
-    var activation: DrawingActivation = .control
+    private var legacyActivation: DrawingActivation = .control
+    private var customActivation: DrawingActivation?
     var crossAction: GestureAction = .quitApp
     var crossApplication: DrawingApplication?
     var custom: [CustomDrawing] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, legacyActivation = "activation", customActivation, crossAction, crossApplication, custom
+    }
+
+    init() {}
+
+    var activation: DrawingActivation {
+        get { customActivation ?? legacyActivation }
+        set {
+            if newValue == .control || newValue == .option || newValue == .noKey {
+                legacyActivation = newValue
+                customActivation = nil
+            } else {
+                // Older versions can still read the saved drawings and their last supported key.
+                customActivation = newValue
+            }
+        }
+    }
 
     var crossAssignment: DrawingAssignment {
         get { DrawingAssignment(action: crossAction, application: crossApplication) }
@@ -210,7 +268,7 @@ struct TrackpadDrawingCapture {
     private var current: [DrawingPoint]?
     private var complete: [[DrawingPoint]] = []
 
-    var canBeginStroke: Bool { previousCount == 0 }
+    var canBeginStroke: Bool { previousCount == 0 && complete.count < 2 }
 
     mutating func reset() {
         current = nil
@@ -223,8 +281,9 @@ struct TrackpadDrawingCapture {
     }
 
     mutating func feed(_ frame: ContactFrame, canBegin: Bool) -> Change {
-        let previous = previousCount
+        let canStart = canBeginStroke && canBegin
         previousCount = frame.count
+        guard complete.count < 2 else { return .none }
         guard (0...1).contains(frame.count), frame.timestamp.isFinite else {
             let hadDrawing = current != nil || !complete.isEmpty
             reset()
@@ -239,7 +298,7 @@ struct TrackpadDrawingCapture {
 
         // Normalized touch coordinates describe a pad wider than it is tall.
         let point = DrawingPoint(x: frame.x * 1.5, y: frame.y)
-        if previous == 0 && canBegin {
+        if canStart {
             strokeBegan = frame.timestamp
             current = [point]
             return .started
