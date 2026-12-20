@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 760 576" fill="none">
+<!-- A suspended aluminium trackpad and scroll wheel. -->
+<defs>
+ <linearGradient id="frame" x1="0" x2="1" y1=".2" y2=".6">
+  <stop stop-color="#718796"/><stop offset=".045" stop-color="#dfecf2"/><stop offset=".09" stop-color="#b9ceda"/><stop offset=".63" stop-color="#718698"/><stop offset=".92" stop-color="#718897"/><stop offset=".98" stop-color="#d3e2e8"/><stop offset="1" stop-color="#698798"/>
+ </linearGradient>
+ <linearGradient id="glass" x1=".18" y1=".05" x2=".82" y2="1">
+ <stop stop-color="white"/><stop offset=".46" stop-color="#f6fafb"/><stop offset="1" stop-color="#d5e0e6"/>
+ </linearGradient>
+ <linearGradient id="rim" x1=".34" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#a8bdc9"/></linearGradient>
+ <filter id="shadow" x="-60%" y="-70%" width="220%" height="270%">
+ <feGaussianBlur stdDeviation="21"/></filter>
+ <filter id="foot" x="-60%" y="-60%" width="230%" height="230%">
+ <feGaussianBlur stdDeviation="7"/></filter>
+ <radialGradient id="porcelain" cx=".28" cy=".2" r=".83">
+ <stop stop-color="#fff"/><stop offset=".5" stop-color="#fcfeff"/><stop offset=".82" stop-color="#dae5ed"/><stop offset=".96" stop-color="#b1c7d6"/><stop offset="1" stop-color="#94aabb"/>
+ </radialGradient>
+ <linearGradient id="wheel">
+ <stop stop-color="#0b2838"/><stop offset=".25" stop-color="#385465"/><stop offset=".54" stop-color="#244256"/><stop offset="1" stop-color="#071928"/>
+ </linearGradient>
+ <pattern id="tread" width="21" height="4" patternUnits="userSpaceOnUse"><path d="M0 0H21" stroke="#fff" opacity=".23"/></pattern>
+ <linearGradient id="aqua" x1=".05" y1="0" x2=".9" y2=".85"><stop stop-color="#95fbf3"/><stop offset="1" stop-color="#2196ad"/></linearGradient>
+</defs>
+<g transform="matrix(.986 -.167 .14 .96 77 165)">
+ <rect x="14" y="52" width="482" height="342" rx="39" fill="#12536a" opacity=".29" filter="url(#shadow)"/>
+ <rect x="3" y="19" width="497" height="352" rx="38" fill="#396683" opacity=".24" filter="url(#foot)"/>
+ <rect y="11" width="500" height="354" rx="35" fill="url(#frame)" stroke="#6b8590"/>
+ <rect y="3" width="500" height="354" rx="35" fill="url(#rim)" stroke="#c1d3df"/>
+ <rect width="500" height="354" rx="35" fill="url(#glass)" stroke="white" stroke-width="2.6"/>
+ <path d="M37 1H460" stroke="#ffffff" stroke-width="2.5" opacity=".85"/>
+</g>
+<g transform="rotate(13 592 290)">
+ <rect x="515" y="188" width="172" height="307" rx="86" fill="#143348" opacity=".36" filter="url(#shadow)"/>
+ <rect x="506" y="155" width="174" height="312" rx="87" fill="#22415b" opacity=".25" filter="url(#foot)"/>
+ <rect x="502" y="137" width="178" height="317" rx="89" fill="url(#frame)" stroke="#8095a5"/>
+ <rect x="502" y="126" width="178" height="317" rx="89" fill="url(#porcelain)" stroke="url(#rim)" stroke-width="1.8"/>
+ <path d="M592 127V235" stroke="white" stroke-width="3"/><path d="M591 127V235" stroke="#96a9b5" stroke-width="1.3"/>
+ <rect x="575" y="166" width="32" height="82" rx="16" stroke="white" stroke-width="3" fill="#19384a"/>
+ <rect x="577" y="168" width="28" height="78" rx="14" fill="#0c2537"/>
+ <rect x="580" y="172" width="22" height="65" rx="11" fill="url(#wheel)"/>
+ <rect x="581" y="172" width="20" height="65" rx="10" fill="url(#tread)"/>
+ <path d="M591 186v31m-7-7 7 7 7-7" stroke="url(#aqua)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+</svg>
